@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Snake Party · Host</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+Bhaijaan+2:wght@400;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+<style>
+body{min-height:100%}
+.wrap{max-width:1240px;margin:0 auto;padding:24px 20px}
+/* lobby */
+#lobby{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:36px;align-items:start}
+.qrbox{background:#fff;color:#0f2a1d;border-radius:28px;padding:26px;text-align:center}
+.qrbox h1{font-size:clamp(30px,4vw,46px);font-weight:800}
+#qr svg{width:100%;max-width:440px;height:auto;display:block;margin:14px auto}
+.url{font-size:18px;word-break:break-all;font-weight:700}
+.side h2{font-size:34px;font-weight:800;margin-bottom:6px}
+#plist{list-style:none;padding:0;margin:18px 0;display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px}
+#plist li{background:var(--card);border-radius:14px;padding:8px 8px 8px 14px;display:flex;align-items:center;gap:6px;font-weight:700;font-size:19px}
+#plist li span.nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#plist li.off{opacity:.5}
+#plist button{min-height:36px;padding:0 10px;background:transparent;color:var(--muted);border-radius:10px;font-size:15px}
+#plist button:hover{color:var(--red)}
+.empty{background:var(--card);border-radius:14px;padding:18px;color:var(--muted)}
+.ctrl{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:16px}
+.ctrl select{width:auto}
+#start{font-size:22px;min-height:60px;padding:0 36px}
+label.tog{display:flex;align-items:center;gap:10px;cursor:pointer;min-height:44px}
+label.tog input{width:22px;min-height:22px;height:22px;accent-color:var(--sun)}
+/* game */
+#game{position:fixed;inset:0;display:grid;grid-template-columns:minmax(0,1fr) 320px;background:var(--deep)}
+#arena{width:100%;height:100%;display:block}
+.panel{padding:20px;display:flex;flex-direction:column;gap:14px;background:var(--bg);overflow:auto}
+#timer{font-size:64px;font-weight:800;line-height:1;color:var(--sun)}
+#lb{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+#lb li{display:flex;align-items:center;gap:8px;font-size:19px;font-weight:700}
+#lb li .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#lb li .rk{width:26px;color:var(--muted)}
+.miniqr{background:#fff;border-radius:14px;padding:10px;color:#0f2a1d;text-align:center;font-weight:700;font-size:15px}
+.miniqr svg{width:100%;height:auto;display:block}
+/* results */
+#over{max-width:900px;margin:0 auto;text-align:center}
+#over h1{font-size:clamp(38px,6vw,64px);font-weight:800;margin:20px 0 26px}
+.podium{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;align-items:end;margin-bottom:26px}
+.podium>div{background:var(--card);border-radius:18px 18px 0 0;padding:16px 10px;font-weight:800;font-size:22px}
+.podium .p1{min-height:230px;background:#2a5a3e}.podium .p2{min-height:180px}.podium .p3{min-height:140px}
+.podium small{display:block;font-weight:400;color:var(--muted);font-size:16px}
+.podium .medal{font-size:40px;color:var(--sun)}
+#rest{list-style:none;padding:0;margin:0 auto 26px;max-width:520px;text-align:start}
+#rest li{display:flex;gap:10px;padding:8px 0;border-bottom:1px solid #285a40;font-size:18px}
+#rest li .nm{flex:1}
+#msg{padding:60px 20px;text-align:center;font-size:22px}
+@media(max-width:860px){#lobby{grid-template-columns:minmax(0,1fr)}#game{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}.panel{max-height:40vh}#timer{font-size:40px}}
+</style>
+</head>
+<body>
+<div id="msg">Connecting…</div>
+
+<div class="wrap hide" id="lobbyWrap">
+  <section id="lobby">
+    <div class="qrbox">
+      <h1>Scan to join</h1>
+      <div id="qr" aria-label="QR code to join the game"></div>
+      <div class="url" id="url"></div>
+      <div class="muted" style="color:#4b6b58">Game code <span class="code" style="color:#0f2a1d" id="codeTxt"></span></div>
+    </div>
+    <div class="side">
+      <h2><span id="pcount">0</span> players in</h2>
+      <div class="muted">Names appear here as people join. Tap × to remove someone.</div>
+      <ul id="plist"></ul>
+      <div class="empty" id="empty">Waiting for the first player to scan the code…</div>
+      <div class="ctrl">
+        <label for="mins">Round length</label>
+        <select id="mins"><option value="2">2 minutes</option><option value="3" selected>3 minutes</option><option value="5">5 minutes</option><option value="8">8 minutes</option><option value="10">10 minutes</option></select>
+      </div>
+      <div class="ctrl">
+        <label class="tog"><input type="checkbox" id="lock"> Lock the game (no new players)</label>
+      </div>
+      <div class="ctrl">
+        <button id="start" disabled>Start game</button>
+        <button class="ghost" id="copy">Copy join link</button>
+      </div>
+      <p class="muted" style="margin-top:18px">Keep this page open, it's the game's big screen. Players who join late drop straight into the round.</p>
+    </div>
+  </section>
+</div>
+
+<div id="game" class="hide">
+  <canvas id="arena"></canvas>
+  <aside class="panel">
+    <div><div class="muted">Time left</div><div id="timer">3:00</div></div>
+    <div class="muted"><span id="alive">0</span> snakes alive</div>
+    <ol id="lb"></ol>
+    <div class="miniqr" id="miniWrap"><div id="miniqr"></div>Scan to join</div>
+    <button class="danger" id="endBtn">End round now</button>
+  </aside>
+</div>
+
+<div class="wrap hide" id="overWrap">
+  <section id="over">
+    <h1>Round over!</h1>
+    <div class="podium" id="podium"></div>
+    <ol id="rest"></ol>
+    <button id="again" style="font-size:21px;min-height:58px">Back to lobby</button>
+  </section>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="/draw.js"></script>
+<script>
+{
+  const $ = id => document.getElementById(id);
+  const code = location.pathname.split('/').pop().toUpperCase();
+  let key = location.hash.slice(1);
+  try { if (key) localStorage.setItem('sp-host-' + code, key); else key = localStorage.getItem('sp-host-' + code) || ''; } catch (e) {}
+  if (key) history.replaceState(null, '', location.pathname);  // hide the host key from the address bar
+
+  const socket = io();
+  let lobby = null, joinUrl = '';
+  const show = which => { for (const id of ['msg', 'lobbyWrap', 'game', 'overWrap']) $(id).classList.toggle('hide', id !== which); };
+
+  fetch('/api/rooms/' + code + '/qr').then(r => r.json()).then(d => {
+    if (!d.svg) return;
+    joinUrl = d.url; $('qr').innerHTML = d.svg; $('miniqr').innerHTML = d.svg;
+    $('url').textContent = d.url.replace(/^https?:\/\//, ''); $('codeTxt').textContent = code;
+  });
+
+  function join() {
+    socket.emit('host:join', { code, key }, res => {
+      if (res.error) { $('msg').textContent = res.error; show('msg'); return; }
+      renderLobby(res.lobby);
+      if (res.lobby.state === 'over' && res.results) renderOver(res.results);
+    });
+  }
+  socket.on('connect', join);
+  socket.on('disconnect', () => { $('msg').textContent = 'Reconnecting…'; });
+
+  function renderLobby(l) {
+    lobby = l;
+    $('pcount').textContent = l.players.length;
+    $('plist').innerHTML = l.players.map(p => `<li class="${p.online ? '' : 'off'}"><span class="dot" style="background:${SP.esc(p.color)}"></span><span class="nm">${SP.esc(p.name)}</span><button data-k="${SP.esc(p.id)}" aria-label="Remove ${SP.esc(p.name)}">×</button></li>`).join('');
+    $('empty').classList.toggle('hide', l.players.length > 0);
+    $('start').disabled = l.players.length === 0;
+    $('lock').checked = l.locked;
+    $('miniWrap').classList.toggle('hide', l.locked);
+    if (l.state === 'lobby') show('lobbyWrap');
+    if (l.state === 'playing') show('game');
+  }
+  socket.on('lobby', renderLobby);
+
+  $('plist').addEventListener('click', e => { const b = e.target.closest('button[data-k]'); if (b) socket.emit('host:kick', b.dataset.k); });
+  $('start').addEventListener('click', () => socket.emit('host:start', { minutes: +$('mins').value }));
+  $('lock').addEventListener('change', e => socket.emit('host:lock', e.target.checked));
+  $('endBtn').addEventListener('click', () => socket.emit('host:end'));
+  $('again').addEventListener('click', () => socket.emit('host:lobby'));
+  $('copy').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(joinUrl); $('copy').textContent = 'Copied!'; } catch (e) { $('copy').textContent = joinUrl; }
+    setTimeout(() => $('copy').textContent = 'Copy join link', 2000);
+  });
+
+  // ---- spectator view ----
+  const cv = $('arena'), ctx = cv.getContext('2d');
+  let prev = null, curr = null, currAt = 0, food = [];
+  socket.on('h', d => {
+    prev = curr; curr = d.sn; currAt = performance.now(); food = d.f;
+    $('timer').textContent = SP.fmt(d.left);
+    $('alive').textContent = d.alive;
+    $('lb').innerHTML = d.lb.map((p, i) => `<li><span class="rk">${i + 1}</span><span class="dot" style="background:${SP.esc(p.c)}"></span><span class="nm">${SP.esc(p.n)}</span><span>${p.l}</span></li>`).join('');
+  });
+  function frame() {
+    requestAnimationFrame(frame);
+    if ($('game').classList.contains('hide')) return;
+    const dpr = Math.min(devicePixelRatio || 1, 2), w = cv.clientWidth * dpr, h = cv.clientHeight * dpr;
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    const t = Math.min(1, (performance.now() - currAt) / 100);
+    const sn = curr ? SP.lerpSnakes(prev, curr, t) : [];
+    SP.draw(ctx, { cx: SP.C, cy: SP.C, scale: Math.min(w, h) / (SP.R * 2 + 120), w, h }, sn, food, { stride: 3, nameScale: 1.25, big: true });
+  }
+  frame();
+
+  // ---- results ----
+  function renderOver(res) {
+    const top = [res[1], res[0], res[2]];
+    const medals = ['2nd', '1st', '3rd'], cls = ['p2', 'p1', 'p3'];
+    $('podium').innerHTML = top.map((p, i) => p ? `<div class="${cls[i]}"><div class="medal">${medals[i]}</div><span class="dot" style="background:${SP.esc(p.color)}"></span>${SP.esc(p.name)}<small>length ${p.best} · ${p.kills} kills</small></div>` : '<div style="visibility:hidden"></div>').join('');
+    $('rest').innerHTML = res.slice(3).map((p, i) => `<li><span class="muted">${i + 4}</span><span class="nm"><span class="dot" style="background:${SP.esc(p.color)}"></span>${SP.esc(p.name)}</span><span>${p.best}</span></li>`).join('');
+    show('overWrap');
+  }
+  socket.on('over', renderOver);
+}
+</script>
+</body>
+</html>

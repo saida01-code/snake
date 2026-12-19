@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0f2a1d">
+<title>Snake Party · Join</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+Bhaijaan+2:wght@400;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+<style>
+body{overscroll-behavior:none}
+.screen{min-height:100%;display:flex;flex-direction:column;justify-content:center;max-width:460px;margin:0 auto;padding:28px 22px calc(28px + env(safe-area-inset-bottom))}
+.screen h1{font-size:44px;font-weight:800}
+.screen h1 span{color:var(--sun)}
+form{display:grid;gap:14px;margin-top:22px}
+#joinBtn{font-size:21px;min-height:58px}
+#err{color:var(--red);min-height:1.5em;font-weight:700}
+.badge{display:inline-flex;align-items:center;gap:8px;background:var(--card);border-radius:999px;padding:6px 16px;font-weight:700;font-size:20px;margin:18px 0}
+#others{list-style:none;padding:0;margin:14px 0;display:flex;flex-wrap:wrap;gap:8px}
+#others li{background:var(--card);border-radius:999px;padding:4px 12px 4px 8px;font-size:16px}
+.pulse{animation:p 1.6s ease-in-out infinite}@keyframes p{50%{opacity:.45}}
+/* game */
+#game{position:fixed;inset:0;touch-action:none;user-select:none;-webkit-user-select:none;background:#07160e}
+#cv{width:100%;height:100%;display:block}
+.hud{position:absolute;pointer-events:none;font-weight:800;text-shadow:0 2px 4px rgba(0,0,0,.6)}
+#hudTime{top:calc(10px + env(safe-area-inset-top));left:14px;font-size:26px;color:var(--sun)}
+#hudLen{bottom:calc(14px + env(safe-area-inset-bottom));left:14px;font-size:22px}
+#hudLb{top:calc(10px + env(safe-area-inset-top));right:12px;font-size:14px;background:rgba(7,22,14,.55);border-radius:12px;padding:6px 10px;min-width:130px;list-style:none;margin:0}
+#hudLb li{display:flex;gap:6px;white-space:nowrap}
+#hudLb li .nm{flex:1;overflow:hidden;text-overflow:ellipsis;max-width:110px}
+#hudLb li.me{color:var(--sun)}
+#boost{position:absolute;right:calc(18px + env(safe-area-inset-right));bottom:calc(18px + env(safe-area-inset-bottom));width:92px;height:92px;border-radius:50%;background:rgba(255,194,46,.85);color:#1b1300;font-size:18px;padding:0;touch-action:none}
+#boost.on{background:#fff}
+#hint{position:absolute;left:50%;top:22%;transform:translateX(-50%);background:rgba(7,22,14,.7);padding:10px 18px;border-radius:14px;font-weight:700;text-align:center;pointer-events:none;max-width:86vw}
+.overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(7,22,14,.72);padding:24px}
+.overlay .box{background:var(--bg);border-radius:22px;padding:26px;text-align:center;max-width:380px;width:100%}
+.overlay h2{font-size:34px;font-weight:800;margin-bottom:6px}
+.overlay button{margin-top:18px;width:100%;font-size:20px;min-height:56px}
+#resList{list-style:none;padding:0;margin:12px 0 0;text-align:start;max-height:46vh;overflow:auto}
+#resList li{display:flex;gap:8px;padding:6px 0;border-bottom:1px solid #285a40}
+#resList li .nm{flex:1}
+#resList li.me{color:var(--sun);font-weight:800}
+</style>
+</head>
+<body>
+
+<section class="screen" id="sJoin">
+  <h1>Snake <span>Party</span></h1>
+  <div class="muted">Private game <span class="code" id="codeTxt"></span></div>
+  <form id="f" autocomplete="off">
+    <label for="name">Your name</label>
+    <input id="name" maxlength="16" placeholder="Type your name" autocomplete="nickname" enterkeyhint="go" required>
+    <div id="err" role="alert"></div>
+    <button id="joinBtn" type="submit">Join the game</button>
+  </form>
+</section>
+
+<section class="screen hide" id="sLobby">
+  <h1>You're <span>in!</span></h1>
+  <div><span class="badge"><span class="dot" id="myDot"></span><span id="myName"></span></span></div>
+  <p class="pulse" style="font-size:20px">Waiting for the host to start…</p>
+  <div class="muted">Also here:</div>
+  <ul id="others"></ul>
+  <p class="muted">How to play: drag your finger to steer, hold the yellow button to speed up. Eat dots to grow. If your head touches another snake you're out, so make others crash into you.</p>
+  <button class="ghost" id="leave" style="margin-top:10px">Leave game</button>
+</section>
+
+<section class="screen hide" id="sMsg"><h1 id="msgT">Oops</h1><p id="msgP" class="muted"></p></section>
+
+<div id="game" class="hide">
+  <canvas id="cv"></canvas>
+  <div class="hud" id="hudTime"></div>
+  <ol class="hud" id="hudLb"></ol>
+  <div class="hud" id="hudLen"></div>
+  <div id="hint">Drag to steer · hold ⚡ to boost</div>
+  <button id="boost" aria-label="Boost">⚡ Boost</button>
+  <div class="overlay hide" id="deadBox"><div class="box">
+    <h2 id="deadT">You got eaten!</h2>
+    <div class="muted" id="deadP"></div>
+    <button id="respawn">Play again</button>
+  </div></div>
+  <div class="overlay hide" id="overBox"><div class="box">
+    <h2>Round over!</h2>
+    <div id="myRank" style="font-size:22px;font-weight:800"></div>
+    <ol id="resList"></ol>
+    <p class="muted pulse" style="margin-top:14px">Look at the big screen. The host can start another round.</p>
+  </div></div>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="/draw.js"></script>
+<script>
+{
+  const $ = id => document.getElementById(id);
+  const code = location.pathname.split('/').pop().toUpperCase();
+  $('codeTxt').textContent = code;
+  const store = {
+    get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
+    del(k) { try { localStorage.removeItem(k); } catch (e) {} }
+  };
+  $('name').value = store.get('sp-name') || '';
+  let token = store.get('sp-tok-' + code), me = null, state = 'join';
+
+  const screens = ['sJoin', 'sLobby', 'sMsg', 'game'];
+  const show = which => screens.forEach(id => $(id).classList.toggle('hide', id !== which));
+  const message = (t, p) => { $('msgT').textContent = t; $('msgP').textContent = p; show('sMsg'); };
+
+  const socket = io();
+  function attempt(name) {
+    socket.emit('player:join', { code, name, token }, res => {
+      $('joinBtn').disabled = false;
+      if (res.error) {
+        if (token) { token = null; store.del('sp-tok-' + code); if (!name) { show('sJoin'); return; } }
+        if (state === 'join') { $('err').textContent = res.error; show('sJoin'); } else message('Can\u2019t join', res.error);
+        return;
+      }
+      me = res; token = res.token; store.set('sp-tok-' + code, token);
+      $('myName').textContent = res.name; $('myDot').style.background = res.color;
+      if (res.state === 'playing') enterGame(res.alive);
+      else if (res.state === 'over' && res.results) { enterGame(false); showOver(res.results); }
+      else { state = 'lobby'; show('sLobby'); }
+    });
+  }
+  socket.on('connect', () => { if (token) attempt(''); else if (state === 'join') show('sJoin'); });
+
+  $('f').addEventListener('submit', e => {
+    e.preventDefault();
+    const n = $('name').value.trim();
+    if (!n) { $('err').textContent = 'Please type your name.'; return; }
+    store.set('sp-name', n); $('err').textContent = ''; $('joinBtn').disabled = true;
+    attempt(n);
+  });
+  $('leave').addEventListener('click', () => { socket.emit('leave'); store.del('sp-tok-' + code); token = null; me = null; state = 'join'; show('sJoin'); });
+
+  socket.on('lobby', l => {
+    if (!me) return;
+    $('others').innerHTML = l.players.filter(p => p.id !== me.id).map(p => `<li><span class="dot" style="background:${SP.esc(p.color)}"></span>${SP.esc(p.name)}</li>`).join('') || '<li class="muted">Nobody yet</li>';
+  });
+  socket.on('kicked', () => { store.del('sp-tok-' + code); token = null; me = null; state = 'kicked'; message('Removed', 'The host removed you from this game.'); });
+  socket.on('start', () => enterGame(true));
+  socket.on('tolobby', () => { state = 'lobby'; $('overBox').classList.add('hide'); show('sLobby'); });
+  socket.on('dead', d => {
+    alive = false; boost = false; $('boost').classList.remove('on');
+    $('deadT').textContent = d.wall ? 'You hit the wall!' : 'You got eaten!';
+    $('deadP').textContent = (d.by ? 'Cut off by ' + d.by + '. ' : '') + 'Your length was ' + Math.round(d.len) + '.';
+    $('deadBox').classList.remove('hide');
+  });
+  $('respawn').addEventListener('click', () => { angle = null; sentA = null; socket.emit('respawn'); $('deadBox').classList.add('hide'); alive = true; showHint(); });
+  socket.on('over', res => showOver(res));
+
+  function showOver(res) {
+    $('deadBox').classList.add('hide');
+    const ix = res.findIndex(p => me && p.id === me.id);
+    $('myRank').textContent = ix >= 0 ? `You came #${ix + 1} of ${res.length} · length ${res[ix].best}` : '';
+    $('resList').innerHTML = res.map((p, i) => `<li class="${me && p.id === me.id ? 'me' : ''}"><span>${i + 1}</span><span class="nm"><span class="dot" style="background:${SP.esc(p.color)}"></span>${SP.esc(p.name)}</span><span>${p.best}</span></li>`).join('');
+    $('overBox').classList.remove('hide');
+    state = 'over';
+  }
+
+  // ---- game ----
+  const cv = $('cv'), ctx = cv.getContext('2d');
+  let prev = null, curr = null, currAt = 0, food = [], view = { x: SP.C, y: SP.C }, alive = false, len = 22;
+  let angle = null, boost = false, lastSent = 0, sentA = null, sentB = null;
+  function showHint() { $('hint').classList.remove('hide'); setTimeout(() => $('hint').classList.add('hide'), 3500); }
+  function enterGame(isAlive) {
+    state = 'game'; alive = isAlive; show('game');
+    $('overBox').classList.add('hide'); $('deadBox').classList.add('hide');
+    prev = curr = null; angle = null; sentA = null; showHint();
+  }
+
+  socket.on('s', d => {
+    prev = curr; curr = d.sn; currAt = performance.now(); food = d.f;
+    view.tx = d.me.x; view.ty = d.me.y; len = d.me.l;
+    if (!d.me.alive && alive && $('deadBox').classList.contains('hide')) alive = false;
+    $('hudTime').textContent = SP.fmt(d.left);
+    $('hudLen').textContent = 'Length ' + d.me.l;
+    $('hudLb').innerHTML = d.lb.slice(0, 5).map((p, i) => `<li class="${me && p.id === me.id ? 'me' : ''}"><span>${i + 1}</span><span class="nm">${SP.esc(p.n)}</span><span>${p.l}</span></li>`).join('');
+  });
+
+  function send(force) {
+    const now = performance.now();
+    if (!alive) return;
+    if (!force && now - lastSent < 45) return;
+    if (!force && sentA === angle && sentB === boost) return;
+    socket.emit('in', angle === null ? { b: boost } : { a: angle, b: boost }); lastSent = now; sentA = angle; sentB = boost;
+  }
+
+  // steering: any pointer not on the boost button
+  const steerFrom = e => {
+    const r = cv.getBoundingClientRect();
+    angle = Math.atan2(e.clientY - r.top - r.height / 2, e.clientX - r.left - r.width / 2); send();
+  };
+  let steerId = null;
+  cv.addEventListener('pointerdown', e => {
+    steerId = e.pointerId; steerFrom(e);
+    if (e.pointerType === 'mouse') { boost = true; send(true); }
+  });
+  cv.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' || e.pointerId === steerId) steerFrom(e); });
+  const up = e => {
+    if (e.pointerId === steerId) steerId = null;
+    if (e.pointerType === 'mouse') { boost = false; send(true); }
+  };
+  cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+  const b = $('boost');
+  b.addEventListener('pointerdown', e => { e.preventDefault(); boost = true; b.classList.add('on'); send(true); });
+  const bOff = () => { boost = false; b.classList.remove('on'); send(true); };
+  b.addEventListener('pointerup', bOff); b.addEventListener('pointercancel', bOff); b.addEventListener('pointerleave', bOff);
+  b.addEventListener('contextmenu', e => e.preventDefault());
+  addEventListener('keydown', e => {
+    if (state !== 'game') return;
+    if (e.key === 'ArrowLeft') { angle = (angle ?? 0) - 0.25; send(true); }
+    if (e.key === 'ArrowRight') { angle = (angle ?? 0) + 0.25; send(true); }
+    if (e.key === ' ') { boost = true; send(true); e.preventDefault(); }
+  });
+  addEventListener('keyup', e => { if (e.key === ' ') { boost = false; send(true); } });
+  setInterval(() => send(true), 500); // keep-alive of current direction
+
+  function frame() {
+    requestAnimationFrame(frame);
+    if (state !== 'game' && state !== 'over') return;
+    const dpr = Math.min(devicePixelRatio || 1, 2), w = cv.clientWidth * dpr, h = cv.clientHeight * dpr;
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    const t = Math.min(1, (performance.now() - currAt) / 50);
+    const sn = curr ? SP.lerpSnakes(prev, curr, t) : [];
+    const mine = me && sn.find(s => s.id === me.id);
+    if (mine) { view.x = mine.p[0]; view.y = mine.p[1]; }
+    else if (view.tx !== undefined) { view.x += (view.tx - view.x) * 0.2; view.y += (view.ty - view.y) * 0.2; }
+    const span = 760 + Math.min(len, 900) * 0.45;   // zoom out as you grow
+    SP.draw(ctx, { cx: view.x, cy: view.y, scale: Math.min(w, h) / span, w, h }, sn, food, { me: me && me.id });
+  }
+  frame();
+}
+</script>
+</body>
+</html>
