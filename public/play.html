@@ -21,7 +21,7 @@ form{display:grid;gap:14px;margin-top:22px}
 #others li{background:var(--card);border-radius:999px;padding:4px 12px 4px 8px;font-size:16px}
 .pulse{animation:p 1.6s ease-in-out infinite}@keyframes p{50%{opacity:.45}}
 /* game */
-#game{position:fixed;inset:0;touch-action:none;user-select:none;-webkit-user-select:none;background:#07160e}
+#game{position:fixed;inset:0;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;background:#07160e}
 #cv{width:100%;height:100%;display:block}
 .hud{position:absolute;pointer-events:none;font-weight:800;text-shadow:0 2px 4px rgba(0,0,0,.6)}
 #hudTime{top:calc(10px + env(safe-area-inset-top));left:14px;font-size:26px;color:var(--sun)}
@@ -112,7 +112,7 @@ form{display:grid;gap:14px;margin-top:22px}
   const show = which => screens.forEach(id => $(id).classList.toggle('hide', id !== which));
   const message = (t, p) => { $('msgT').textContent = t; $('msgP').textContent = p; show('sMsg'); };
 
-  const socket = io();
+  const socket = io({ transports: ['websocket', 'polling'] });
   function attempt(name) {
     socket.emit('player:join', { code, name, token }, res => {
       $('joinBtn').disabled = false;
@@ -147,7 +147,7 @@ form{display:grid;gap:14px;margin-top:22px}
   socket.on('start', () => enterGame(true));
   socket.on('tolobby', () => { state = 'lobby'; $('overBox').classList.add('hide'); show('sLobby'); });
   socket.on('dead', d => {
-    alive = false; boost = false; $('boost').classList.remove('on');
+    alive = false; boost = false; pred = null; $('boost').classList.remove('on');
     $('deadT').textContent = d.wall ? 'You hit the wall!' : 'You got eaten!';
     $('deadP').textContent = (d.by ? 'Cut off by ' + d.by + '. ' : '') + 'Your length was ' + Math.round(d.len) + '.';
     $('deadBox').classList.remove('hide');
@@ -169,7 +169,11 @@ form{display:grid;gap:14px;margin-top:22px}
   let prev = null, curr = null, currAt = 0, food = [], view = { x: SP.C, y: SP.C }, alive = false, len = 22;
   let angle = null, boost = false, lastSent = 0, sentA = null, sentB = null;
   function showHint() { $('hint').classList.remove('hide'); setTimeout(() => $('hint').classList.add('hide'), 3500); }
+  let wake = null;
+  async function keepAwake() { try { if (!wake && navigator.wakeLock && document.visibilityState === 'visible') { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => wake = null); } } catch (e) {} }
+  document.addEventListener('visibilitychange', () => { if (state === 'game') keepAwake(); });
   function enterGame(isAlive) {
+    keepAwake();
     state = 'game'; alive = isAlive; show('game');
     $('overBox').classList.add('hide'); $('deadBox').classList.add('hide');
     prev = curr = null; pred = null; angle = null; sentA = null; showHint();
@@ -193,7 +197,7 @@ form{display:grid;gap:14px;margin-top:22px}
     prev = curr; curr = d.sn; currAt = performance.now();
     if (d.f) food = d.f;
     serverMe = d.me; view.tx = d.me.x; view.ty = d.me.y; len = d.me.l;
-    if (!d.me.alive) { pred = null; if (alive && $('deadBox').classList.contains('hide')) alive = false; }
+    if (!d.me.alive) pred = null;
     else {
       const mine = me && d.sn.find(s => s.id === me.id);
       if (mine) {
@@ -232,7 +236,7 @@ form{display:grid;gap:14px;margin-top:22px}
 
   function send(force) {
     const now = performance.now();
-    if (!alive) return;
+    if (state !== 'game') return;
     if (!force && now - lastSent < 30) return;
     if (!force && sentA === angle && sentB === boost) return;
     socket.emit('in', angle === null ? { b: boost } : { a: angle, b: boost }); lastSent = now; sentA = angle; sentB = boost;
@@ -271,14 +275,14 @@ form{display:grid;gap:14px;margin-top:22px}
   };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
   const b = $('boost');
-  b.addEventListener('pointerdown', e => { e.preventDefault(); boost = true; b.classList.add('on'); send(true); });
+  b.addEventListener('pointerdown', e => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (_) {} boost = true; b.classList.add('on'); send(true); });
   const bOff = () => { boost = false; b.classList.remove('on'); send(true); };
   b.addEventListener('pointerup', bOff); b.addEventListener('pointercancel', bOff); b.addEventListener('pointerleave', bOff);
   b.addEventListener('contextmenu', e => e.preventDefault());
   addEventListener('keydown', e => {
     if (state !== 'game') return;
-    if (e.key === 'ArrowLeft') { angle = (angle ?? 0) - 0.25; send(true); }
-    if (e.key === 'ArrowRight') { angle = (angle ?? 0) + 0.25; send(true); }
+    if (e.key === 'ArrowLeft') { angle = (angle ?? (pred ? pred.a : 0)) - 0.25; send(true); }
+    if (e.key === 'ArrowRight') { angle = (angle ?? (pred ? pred.a : 0)) + 0.25; send(true); }
     if (e.key === ' ') { boost = true; send(true); e.preventDefault(); }
   });
   addEventListener('keyup', e => { if (e.key === ' ') { boost = false; send(true); } });

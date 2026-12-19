@@ -26,6 +26,7 @@ const COLORS = ['#ff5a5f', '#ffc22e', '#19d3b5', '#5b8cff', '#c77dff', '#ff7ad9'
 const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
 const rooms = new Map();
+const MAX_ROOMS = 300;
 const rnd = (a, b) => a + Math.random() * (b - a);
 function makeId(n) {
   const b = crypto.randomBytes(n); let s = '';
@@ -65,15 +66,19 @@ function spawn(p) {
   p.spawnedAt = Date.now();
 }
 
-function kill(room, p, killer) {
-  p.alive = false;
+function kill(room, p, killer, silent) {
+  p.alive = false; p.boost = false;
+  p.best = Math.max(p.best, p.len);
   for (let i = 0; i < p.pts.length; i += 2) {
-    const [x, y] = p.pts[i];
-    newFood(room, x + rnd(-6, 6), y + rnd(-6, 6), 2, COLORS.indexOf(p.color), 45000);
+    let [x, y] = p.pts[i];
+    x += rnd(-6, 6); y += rnd(-6, 6);
+    const dx = x - C, dy = y - C, d = Math.hypot(dx, dy), lim = R - 30;   // keep dropped food inside the arena
+    if (d > lim) { x = C + dx / d * lim; y = C + dy / d * lim; }
+    newFood(room, x, y, 2, COLORS.indexOf(p.color), 45000);
   }
   if (killer) killer.kills++;
   p.deaths++;
-  if (p.sock) io.to(p.sock).emit('dead', { len: p.len, by: killer ? killer.name : null, wall: !killer });
+  if (p.sock && !silent) io.to(p.sock).emit('dead', { len: p.len, by: killer ? killer.name : null, wall: !killer });
 }
 
 function lobbyInfo(room) {
@@ -97,6 +102,7 @@ function endRound(room) {
   room.state = 'over';
   room.results = [...room.players.values()]
     .map(p => ({ id: p.id, name: p.name, color: p.color, best: Math.round(Math.max(p.best, p.alive ? p.len : 0)), kills: p.kills }))
+    .filter(r => r.best > 0)
     .sort((a, b) => b.best - a.best || b.kills - a.kills);
   io.to('host:' + room.code).emit('over', room.results);
   io.to('play:' + room.code).emit('over', room.results);
@@ -105,6 +111,9 @@ function endRound(room) {
 
 function step(room) {
   const now = Date.now();
+  for (const p of room.players.values()) {          // phone closed or lost signal: don't leave a ghost snake
+    if (p.alive && !p.sock && now - (p.offlineAt || now) > 4000) kill(room, p, null, true);
+  }
   const ps = [...room.players.values()].filter(p => p.alive);
   // move
   for (const p of ps) {
@@ -169,7 +178,7 @@ function step(room) {
 
 function broadcast(room) {
   const tick = room.tick;
-  const withLb = tick % 5 === 0, withFood = tick % 3 === 0;
+  const withLb = tick % 5 === 0, withFood = tick % 2 === 0;
   const lb = withLb ? leaderboard(room) : undefined;
   const left = Math.max(0, room.endsAt - Date.now());
   const all = [...room.players.values()];
@@ -217,7 +226,11 @@ setInterval(() => {
       if (now >= room.endsAt) endRound(room);
       room.lastActive = now;
     }
-    if (now - room.lastActive > 1000 * 60 * 60 * 3) rooms.delete(room.code); // tidy up idle rooms
+    const hostOn = io.sockets.adapter.rooms.get('host:' + room.code)?.size || 0;
+    const anyoneOn = [...room.players.values()].some(p => p.sock);
+    if (!hostOn && !anyoneOn && now - room.lastActive > 1000 * 60 * 30) rooms.delete(room.code);  // abandoned
+    else if (now - room.lastActive > 1000 * 60 * 60 * 6) rooms.delete(room.code);                  // idle too long
+    else if (hostOn || anyoneOn) room.lastActive = Math.max(room.lastActive, now - 1000 * 60 * 60 * 5);
   }
 }, TICK);
 
@@ -227,6 +240,7 @@ app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] })
 const baseUrl = req => (process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
 
 app.post('/api/rooms', (req, res) => {
+  if (rooms.size >= MAX_ROOMS) return res.status(503).json({ error: 'Too many games right now, try again in a few minutes.' });
   const room = createRoom();
   res.json({ code: room.code, key: room.key });
 });
@@ -258,7 +272,7 @@ io.on('connection', socket => {
   socket.on('host:start', hostOnly(({ minutes } = {}) => {
     room.minutes = Math.max(1, Math.min(20, Number(minutes) || 3));
     room.food = []; for (let i = 0; i < FOOD_N; i++) newFood(room);
-    for (const p of room.players.values()) { p.kills = 0; p.best = 0; p.deaths = 0; spawn(p); }
+    for (const p of room.players.values()) { p.kills = 0; p.best = 0; p.deaths = 0; p.alive = false; if (p.sock) spawn(p); }
     room.state = 'playing'; room.results = null; room.endsAt = Date.now() + room.minutes * 60000;
     io.to('play:' + room.code).emit('start', { minutes: room.minutes });
     sendLobby(room);
@@ -284,7 +298,8 @@ io.on('connection', socket => {
     // rejoin with saved token keeps your seat
     const back = token && [...r.players.values()].find(p => p.token === token);
     if (back) {
-      room = r; me = back; me.sock = socket.id; socket.join('play:' + r.code);
+      room = r; me = back; me.sock = socket.id; me.offlineAt = 0; socket.join('play:' + r.code);
+      if (r.state === 'playing' && !me.alive) spawn(me);
       sendLobby(r);
       return cb({ ok: true, id: me.id, token: me.token, name: me.name, color: me.color, state: r.state, alive: me.alive, minutes: r.minutes, results: r.results });
     }
@@ -307,7 +322,7 @@ io.on('connection', socket => {
   socket.on('pg', (_, cb) => typeof cb === 'function' && cb());
   socket.on('in', d => {
     if (!me || !me.alive || !d) return;
-    if (Number.isFinite(d.a)) me.ta = d.a;
+    if (typeof d.a === 'number' && Number.isFinite(d.a)) me.ta = d.a;
     me.boost = !!d.b;
   });
   socket.on('respawn', () => {
@@ -317,7 +332,7 @@ io.on('connection', socket => {
     if (me && room) { room.players.delete(me.id); sendLobby(room); me = null; }
   });
   socket.on('disconnect', () => {
-    if (me && room && me.sock === socket.id) { me.sock = null; me.boost = false; sendLobby(room); }
+    if (me && room && me.sock === socket.id) { me.sock = null; me.boost = false; me.offlineAt = Date.now(); sendLobby(room); }
   });
 });
 

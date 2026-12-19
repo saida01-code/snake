@@ -42,12 +42,14 @@ canvas{width:100%;aspect-ratio:1;border-radius:50%;display:block}
   const go = document.getElementById('go'), err = document.getElementById('err');
   go.addEventListener('click', async () => {
     go.disabled = true; err.textContent = '';
+    const slow = setTimeout(() => { go.textContent = 'Waking up the server… (up to a minute)'; }, 2500);
     try {
       const r = await fetch('/api/rooms', { method: 'POST' });
       const d = await r.json();
       try { localStorage.setItem('sp-host-' + d.code, d.key); } catch (e) {}
+      if (!r.ok || !d.code) throw new Error(d.error || 'failed');
       location.href = '/host/' + d.code + '#' + d.key;
-    } catch (e) { err.textContent = 'Could not create a game. Check your connection and try again.'; go.disabled = false; }
+    } catch (e) { clearTimeout(slow); go.textContent = 'Create a private game'; err.textContent = 'Could not create a game. Check your connection and try again.'; go.disabled = false; }
   });
 
   // little idle demo

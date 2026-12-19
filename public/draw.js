@@ -92,7 +92,7 @@ window.SP = (() => {
     if (!prev) return curr;
     const pm = new Map(prev.map(s => [s.id, s]));
     return curr.map(s => {
-      const o = pm.get(s.id); if (!o) return s;
+      const o = pm.get(s.id); if (!o || Math.abs(o.p[0] - s.p[0]) > 150 || Math.abs(o.p[1] - s.p[1]) > 150) return s;  // respawned: don't streak across the map
       const p = new Array(s.p.length);
       for (let i = 0; i < s.p.length; i++) p[i] = o.p[i] === undefined ? s.p[i] : o.p[i] + (s.p[i] - o.p[i]) * t;
       return { ...s, p };

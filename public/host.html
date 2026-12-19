@@ -117,7 +117,8 @@ label.tog input{width:22px;min-height:22px;height:22px;accent-color:var(--sun)}
   try { if (key) localStorage.setItem('sp-host-' + code, key); else key = localStorage.getItem('sp-host-' + code) || ''; } catch (e) {}
   if (key) history.replaceState(null, '', location.pathname);  // hide the host key from the address bar
 
-  const socket = io();
+  const socket = io({ transports: ['websocket', 'polling'] });
+  setInterval(() => fetch('/healthz').catch(() => {}), 4 * 60000);   // stop the free server falling asleep while the host page is open
   let lobby = null, joinUrl = '';
   const show = which => { for (const id of ['msg', 'lobbyWrap', 'game', 'overWrap']) $(id).classList.toggle('hide', id !== which); };
 
