@@ -25,7 +25,11 @@ form{display:grid;gap:14px;margin-top:22px}
 #cv{width:100%;height:100%;display:block}
 .hud{position:absolute;pointer-events:none;font-weight:800;text-shadow:0 2px 4px rgba(0,0,0,.6)}
 #hudTime{top:calc(10px + env(safe-area-inset-top));left:14px;font-size:26px;color:var(--sun)}
-#hudLen{bottom:calc(14px + env(safe-area-inset-bottom));left:14px;font-size:22px}
+#hudLen{bottom:calc(14px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);font-size:20px;white-space:nowrap}
+#joy{position:absolute;left:calc(20px + env(safe-area-inset-left));bottom:calc(20px + env(safe-area-inset-bottom));width:150px;height:150px;border-radius:50%;background:rgba(255,255,255,.1);border:3px solid rgba(255,255,255,.35);touch-action:none}
+#joy.on{border-color:var(--sun)}
+#knob{position:absolute;left:50%;top:50%;width:64px;height:64px;margin:-32px 0 0 -32px;border-radius:50%;background:rgba(255,194,46,.9);box-shadow:0 3px 10px rgba(0,0,0,.4);pointer-events:none}
+@media (hover:hover) and (pointer:fine){#joy{display:none}}
 #hudLb{top:calc(10px + env(safe-area-inset-top));right:12px;font-size:14px;background:rgba(7,22,14,.55);border-radius:12px;padding:6px 10px;min-width:130px;list-style:none;margin:0}
 #hudLb li{display:flex;gap:6px;white-space:nowrap}
 #hudLb li .nm{flex:1;overflow:hidden;text-overflow:ellipsis;max-width:110px}
@@ -62,7 +66,7 @@ form{display:grid;gap:14px;margin-top:22px}
   <p class="pulse" style="font-size:20px">Waiting for the host to start…</p>
   <div class="muted">Also here:</div>
   <ul id="others"></ul>
-  <p class="muted">How to play: drag your finger to steer, hold the yellow button to speed up. Eat dots to grow. If your head touches another snake you're out, so make others crash into you.</p>
+  <p class="muted">How to play: steer with the joystick (bottom left), hold the yellow button to speed up. Eat dots to grow. If your head touches another snake you're out, so make others crash into you.</p>
   <button class="ghost" id="leave" style="margin-top:10px">Leave game</button>
 </section>
 
@@ -73,7 +77,8 @@ form{display:grid;gap:14px;margin-top:22px}
   <div class="hud" id="hudTime"></div>
   <ol class="hud" id="hudLb"></ol>
   <div class="hud" id="hudLen"></div>
-  <div id="hint">Drag to steer · hold ⚡ to boost</div>
+  <div id="hint">Use the joystick to steer · hold ⚡ to boost</div>
+  <div id="joy" aria-label="Joystick"><div id="knob"></div></div>
   <button id="boost" aria-label="Boost">⚡ Boost</button>
   <div class="overlay hide" id="deadBox"><div class="box">
     <h2 id="deadT">You got eaten!</h2>
@@ -186,6 +191,22 @@ form{display:grid;gap:14px;margin-top:22px}
     if (!force && sentA === angle && sentB === boost) return;
     socket.emit('in', angle === null ? { b: boost } : { a: angle, b: boost }); lastSent = now; sentA = angle; sentB = boost;
   }
+
+  // joystick
+  const joy = $('joy'), knob = $('knob'); let joyId = null;
+  const joyMove = e => {
+    const r = joy.getBoundingClientRect();
+    let dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+    const d = Math.hypot(dx, dy), max = r.width / 2 - 10;
+    if (d > max) { dx *= max / d; dy *= max / d; }
+    knob.style.transform = `translate(${dx}px,${dy}px)`;
+    if (d > 6) { angle = Math.atan2(dy, dx); send(); }
+  };
+  joy.addEventListener('pointerdown', e => { e.preventDefault(); joyId = e.pointerId; try { joy.setPointerCapture(e.pointerId); } catch (_) {} joy.classList.add('on'); joyMove(e); });
+  joy.addEventListener('pointermove', e => { if (e.pointerId === joyId) joyMove(e); });
+  const joyEnd = e => { if (e.pointerId !== joyId) return; joyId = null; joy.classList.remove('on'); knob.style.transform = ''; };
+  joy.addEventListener('pointerup', joyEnd); joy.addEventListener('pointercancel', joyEnd);
+  joy.addEventListener('contextmenu', e => e.preventDefault());
 
   // steering: any pointer not on the boost button
   const steerFrom = e => {

@@ -17,8 +17,8 @@ const C = R;                  // arena centre (x and y)
 const TICK = 50;              // ms per server tick (20/s)
 const FOOD_N = 550;           // natural food kept on the map
 const START_LEN = 22;         // body points at spawn
-const SEG = 7;                // distance between body points
-const SPEED = 5.5, BOOST = 10.5, TURN = 0.17;
+const SEG = 8;                // distance between body points
+const SPEED = 8.5, BOOST = 15, TURN = 0.24;
 const VIEW = 1150;            // how far around a player we send things
 const MAX_PLAYERS = 40;
 const COLORS = ['#ff5a5f', '#ffc22e', '#19d3b5', '#5b8cff', '#c77dff', '#ff7ad9',
