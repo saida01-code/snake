@@ -152,7 +152,7 @@ form{display:grid;gap:14px;margin-top:22px}
     $('deadP').textContent = (d.by ? 'Cut off by ' + d.by + '. ' : '') + 'Your length was ' + Math.round(d.len) + '.';
     $('deadBox').classList.remove('hide');
   });
-  $('respawn').addEventListener('click', () => { angle = null; sentA = null; socket.emit('respawn'); $('deadBox').classList.add('hide'); alive = true; showHint(); });
+  $('respawn').addEventListener('click', () => { pred = null; angle = null; sentA = null; socket.emit('respawn'); $('deadBox').classList.add('hide'); alive = true; showHint(); });
   socket.on('over', res => showOver(res));
 
   function showOver(res) {
@@ -172,22 +172,68 @@ form{display:grid;gap:14px;margin-top:22px}
   function enterGame(isAlive) {
     state = 'game'; alive = isAlive; show('game');
     $('overBox').classList.add('hide'); $('deadBox').classList.add('hide');
-    prev = curr = null; angle = null; sentA = null; showHint();
+    prev = curr = null; pred = null; angle = null; sentA = null; showHint();
   }
 
+  // ---- prediction: your own snake moves on your phone instantly, then is nudged toward the server ----
+  const SPEED = 8.5, BOOST = 15, TURN = 0.24, TICK = 50, SEG = 8, START = 22;
+  let pred = null, rtt = 120, serverMe = null, lastFrame = performance.now();
+  setInterval(() => { const t0 = performance.now(); socket.emit('pg', 0, () => { rtt = rtt * 0.7 + (performance.now() - t0) * 0.3; }); }, 2000);
+  const angDiff = (a, b) => { let d = a - b; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
+  function initPred(snake, m) {
+    const pts = [];
+    for (let i = 0; i < snake.p.length; i += 2) {
+      const x = snake.p[i], y = snake.p[i + 1];
+      if (pts.length) { const [px, py] = pts[pts.length - 1]; pts.push([(px + x) / 2, (py + y) / 2]); }
+      pts.push([x, y]);
+    }
+    pred = { pts, a: m.a, len: m.l };
+  }
   socket.on('s', d => {
-    prev = curr; curr = d.sn; currAt = performance.now(); food = d.f;
-    view.tx = d.me.x; view.ty = d.me.y; len = d.me.l;
-    if (!d.me.alive && alive && $('deadBox').classList.contains('hide')) alive = false;
+    prev = curr; curr = d.sn; currAt = performance.now();
+    if (d.f) food = d.f;
+    serverMe = d.me; view.tx = d.me.x; view.ty = d.me.y; len = d.me.l;
+    if (!d.me.alive) { pred = null; if (alive && $('deadBox').classList.contains('hide')) alive = false; }
+    else {
+      const mine = me && d.sn.find(s => s.id === me.id);
+      if (mine) {
+        if (!pred) initPred(mine, d.me);
+        else {
+          pred.len = d.me.l;
+          const v = d.me.b ? BOOST : SPEED, lat = rtt / 2 + TICK / 2;
+          const px = d.me.x + Math.cos(d.me.a) * v * lat / TICK, py = d.me.y + Math.sin(d.me.a) * v * lat / TICK;
+          const h = pred.pts[0], ex = px - h[0], ey = py - h[1];
+          if (ex * ex + ey * ey > 220 * 220) initPred(mine, d.me);       // too far off: snap
+          else { h[0] += ex * 0.18; h[1] += ey * 0.18; pred.a += angDiff(d.me.a, pred.a) * 0.12; }
+        }
+      }
+    }
     $('hudTime').textContent = SP.fmt(d.left);
     $('hudLen').textContent = 'Length ' + d.me.l;
-    $('hudLb').innerHTML = d.lb.slice(0, 5).map((p, i) => `<li class="${me && p.id === me.id ? 'me' : ''}"><span>${i + 1}</span><span class="nm">${SP.esc(p.n)}</span><span>${p.l}</span></li>`).join('');
+    if (d.lb) $('hudLb').innerHTML = d.lb.slice(0, 5).map((p, i) => `<li class="${me && p.id === me.id ? 'me' : ''}"><span>${i + 1}</span><span class="nm">${SP.esc(p.n)}</span><span>${p.l}</span></li>`).join('');
   });
+  function stepPred(dt) {
+    if (!pred || !alive) return;
+    const k = Math.min(dt, 100) / TICK;
+    const target = angle === null ? pred.a : angle;
+    const dA = angDiff(target, pred.a);
+    pred.a += Math.max(-TURN * k, Math.min(TURN * k, dA));
+    const v = (boost && pred.len > START + 3 ? BOOST : SPEED) * k;
+    const pts = pred.pts, h = pts[0];
+    h[0] += Math.cos(pred.a) * v; h[1] += Math.sin(pred.a) * v;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i], dx = b[0] - a[0], dy = b[1] - a[1], dd = Math.hypot(dx, dy);
+      if (dd > SEG) { const f = SEG / dd; b[0] = a[0] + dx * f; b[1] = a[1] + dy * f; }
+    }
+    const want = Math.max(2, Math.floor(pred.len));
+    while (pts.length < want) pts.push(pts[pts.length - 1].slice());
+    while (pts.length > want) pts.pop();
+  }
 
   function send(force) {
     const now = performance.now();
     if (!alive) return;
-    if (!force && now - lastSent < 45) return;
+    if (!force && now - lastSent < 30) return;
     if (!force && sentA === angle && sentB === boost) return;
     socket.emit('in', angle === null ? { b: boost } : { a: angle, b: boost }); lastSent = now; sentA = angle; sentB = boost;
   }
@@ -240,16 +286,21 @@ form{display:grid;gap:14px;margin-top:22px}
 
   function frame() {
     requestAnimationFrame(frame);
+    const now = performance.now(), dt = now - lastFrame; lastFrame = now;
     if (state !== 'game' && state !== 'over') return;
     const dpr = Math.min(devicePixelRatio || 1, 2), w = cv.clientWidth * dpr, h = cv.clientHeight * dpr;
     if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
-    const t = Math.min(1, (performance.now() - currAt) / 50);
-    const sn = curr ? SP.lerpSnakes(prev, curr, t) : [];
-    const mine = me && sn.find(s => s.id === me.id);
-    if (mine) { view.x = mine.p[0]; view.y = mine.p[1]; }
-    else if (view.tx !== undefined) { view.x += (view.tx - view.x) * 0.2; view.y += (view.ty - view.y) * 0.2; }
+    stepPred(dt);
+    const t = Math.min(1, (now - currAt) / 50);
+    let sn = curr ? SP.lerpSnakes(prev, curr, t) : [];
+    if (pred && me) {
+      const flat = []; for (const p of pred.pts) flat.push(p[0], p[1]);
+      const base = sn.find(s => s.id === me.id) || { id: me.id, n: me.name, c: me.color, r: 9 + Math.sqrt(pred.len) * 0.95 };
+      sn = sn.filter(s => s.id !== me.id).concat({ ...base, p: flat, st: 1, b: boost && pred.len > START + 3 ? 1 : 0 });
+      view.x = pred.pts[0][0]; view.y = pred.pts[0][1];
+    } else if (view.tx !== undefined) { view.x += (view.tx - view.x) * 0.2; view.y += (view.ty - view.y) * 0.2; }
     const span = 760 + Math.min(len, 900) * 0.45;   // zoom out as you grow
-    SP.draw(ctx, { cx: view.x, cy: view.y, scale: Math.min(w, h) / span, w, h }, sn, food, { me: me && me.id });
+    SP.draw(ctx, { cx: view.x, cy: view.y, scale: Math.min(w, h) / span, w, h }, sn, food, { me: me && me.id, stride: 2 });
   }
   frame();
 }

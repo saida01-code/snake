@@ -176,7 +176,7 @@ label.tog input{width:22px;min-height:22px;height:22px;accent-color:var(--sun)}
     if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
     const t = Math.min(1, (performance.now() - currAt) / 100);
     const sn = curr ? SP.lerpSnakes(prev, curr, t) : [];
-    SP.draw(ctx, { cx: SP.C, cy: SP.C, scale: Math.min(w, h) / (SP.R * 2 + 120), w, h }, sn, food, { stride: 3, nameScale: 1.25, big: true });
+    SP.draw(ctx, { cx: SP.C, cy: SP.C, scale: Math.min(w, h) / (SP.R * 2 + 120), w, h }, sn, food, { stride: 2, nameScale: 1.25, big: true });
   }
   frame();
 

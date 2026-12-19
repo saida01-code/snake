@@ -57,7 +57,7 @@ window.SP = (() => {
   function drawSnake(ctx, s, isMe, scale, opts) {
     const p = s.p, n = p.length / 2; if (!n) return;
     const r = s.r, dark = shade(s.c, 0.62), light = s.c;
-    const step = opts.stride || 1;
+    const step = s.st || opts.stride || 1;
     if (s.b) { // boost glow
       ctx.fillStyle = s.c; ctx.globalAlpha = 0.18;
       for (let i = n - 1; i >= 0; i -= 2) { ctx.beginPath(); ctx.arc(p[i * 2], p[i * 2 + 1], r * 1.7, 0, 6.283); ctx.fill(); }

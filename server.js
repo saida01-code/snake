@@ -168,33 +168,40 @@ function step(room) {
 }
 
 function broadcast(room) {
-  const lb = leaderboard(room);
+  const tick = room.tick;
+  const withLb = tick % 5 === 0, withFood = tick % 3 === 0;
+  const lb = withLb ? leaderboard(room) : undefined;
   const left = Math.max(0, room.endsAt - Date.now());
   const all = [...room.players.values()];
-  const snakeOut = (p, stride) => {
-    const out = [];
-    for (let i = 0; i < p.pts.length; i += stride) out.push(Math.round(p.pts[i][0]), Math.round(p.pts[i][1]));
-    return { id: p.id, n: p.name, c: p.color, r: Math.round(radius(p.len) * 10) / 10, b: p.boosting ? 1 : 0, p: out };
-  };
+  const alive = all.filter(p => p.alive);
+  // build each snake's data once per tick (every 2nd body point is plenty to draw)
+  const out = new Map();
+  for (const p of alive) {
+    const pts = [];
+    for (let i = 0; i < p.pts.length; i += 2) pts.push(Math.round(p.pts[i][0]), Math.round(p.pts[i][1]));
+    out.set(p, { id: p.id, n: p.name, c: p.color, r: Math.round(radius(p.len) * 10) / 10, b: p.boosting ? 1 : 0, p: pts });
+  }
   for (const p of all) {
     if (!p.sock) continue;
     const cx = p.pts.length ? p.pts[0][0] : C, cy = p.pts.length ? p.pts[0][1] : C;
     const snakes = [];
-    for (const q of all) {
-      if (!q.alive) continue;
+    for (const q of alive) {
       const reach = VIEW + q.pts.length * SEG;
-      if (Math.abs(q.pts[0][0] - cx) < reach && Math.abs(q.pts[0][1] - cy) < reach) snakes.push(snakeOut(q, 1));
+      if (Math.abs(q.pts[0][0] - cx) < reach && Math.abs(q.pts[0][1] - cy) < reach) snakes.push(out.get(q));
     }
-    const food = [];
-    for (const f of room.food) {
-      if (Math.abs(f.x - cx) < VIEW && Math.abs(f.y - cy) < VIEW) food.push(Math.round(f.x), Math.round(f.y), f.c, f.v > 1 ? 1 : 0);
+    const msg = { t: tick, left, me: { x: Math.round(cx), y: Math.round(cy), a: Math.round(p.a * 1000) / 1000, l: Math.round(p.len), alive: p.alive, b: p.boosting ? 1 : 0 }, sn: snakes };
+    if (withFood) {
+      const food = [];
+      for (const f of room.food) if (Math.abs(f.x - cx) < VIEW && Math.abs(f.y - cy) < VIEW) food.push(Math.round(f.x), Math.round(f.y), f.c, f.v > 1 ? 1 : 0);
+      msg.f = food;
     }
-    io.to(p.sock).emit('s', { t: room.tick, left, me: { x: Math.round(cx), y: Math.round(cy), l: Math.round(p.len), alive: p.alive }, sn: snakes, f: food, lb });
+    if (withLb) msg.lb = lb;
+    io.to(p.sock).volatile.emit('s', msg);   // volatile: skip a frame rather than queue up lag
   }
-  if (room.tick % 2 === 0) {
-    io.to('host:' + room.code).emit('h', {
-      left, lb, alive: all.filter(p => p.alive).length,
-      sn: all.filter(p => p.alive).map(p => snakeOut(p, 3)),
+  if (tick % 2 === 0) {
+    const hs = alive.map(p => out.get(p));
+    io.to('host:' + room.code).volatile.emit('h', {
+      left, lb: lb || leaderboard(room), alive: alive.length, sn: hs,
       f: room.food.filter((_, i) => i % 3 === 0).map(f => [Math.round(f.x), Math.round(f.y), f.c])
     });
   }
@@ -297,6 +304,7 @@ io.on('connection', socket => {
     cb({ ok: true, id: me.id, token: me.token, name: me.name, color: me.color, state: r.state, alive: me.alive, minutes: r.minutes, results: r.results });
   });
 
+  socket.on('pg', (_, cb) => typeof cb === 'function' && cb());
   socket.on('in', d => {
     if (!me || !me.alive || !d) return;
     if (Number.isFinite(d.a)) me.ta = d.a;
